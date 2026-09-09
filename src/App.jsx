@@ -1,7 +1,8 @@
 import { useState, useEffect, useMemo, useRef } from "react";
 import { Search, MessageCircle, Plus, Pencil, Trash2, X, Lock, Package, Tag, Upload } from "lucide-react";
 import { collection, doc, onSnapshot, setDoc, writeBatch } from "firebase/firestore";
-import { db } from "./firebase";
+import { signInWithEmailAndPassword, onAuthStateChanged, signOut } from "firebase/auth";
+import { db, auth } from "./firebase";
 
 const STARTER_CATEGORIES = ["Bedsheets", "Duvets", "Pillows", "Bedcovers", "Towels", "Bathrobes", "Nets", "Closets", "Carpets", "Curtains", "Shoe racks"];
 
@@ -758,7 +759,6 @@ const STOCK_LABEL = { in: "In stock", low: "Low stock", out: "Out of stock" };
 const STOCK_COLOR = { in: "#5A7D63", low: "#B8863F", out: "#A14B3F" };
 
 const WHATSAPP_NUMBER = "256756154361"; // Luutu's WhatsApp number (0756154361 in international format)
-const ADMIN_PASSWORD = "pnladmin2026"; // simple gate, changeable below
 
 function formatUGX(n) {
   return "UGX " + Number(n).toLocaleString("en-UG");
@@ -1288,7 +1288,7 @@ function CategoryManager({ categories, products, onSave, onClose }) {
   );
 }
 
-function AdminPanel({ products, categories, onSaveProducts, onSaveCategories, onClose }) {
+function AdminPanel({ products, categories, onSaveProducts, onSaveCategories, onClose, onSignOut }) {
   const [items, setItems] = useState(products);
   const [editing, setEditing] = useState(null);
   const [showForm, setShowForm] = useState(false);
@@ -1330,9 +1330,14 @@ function AdminPanel({ products, categories, onSaveProducts, onSaveCategories, on
       <div style={{ background: "#F7F2EA", borderRadius: "16px", width: "100%", maxWidth: "640px", maxHeight: "86vh", overflow: "auto", padding: "24px" }}>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "18px" }}>
           <h2 style={{ margin: 0, fontFamily: "'Fraunces', serif", fontSize: "22px", color: "#2B2826" }}>Manage products</h2>
-          <button onClick={onClose} style={{ background: "none", border: "none", cursor: "pointer", color: "#6B6459" }}>
-            <X size={22} />
-          </button>
+          <div style={{ display: "flex", alignItems: "center", gap: "14px" }}>
+            <button onClick={onSignOut} style={{ background: "none", border: "none", cursor: "pointer", color: "#6B6459", fontSize: "13px", fontWeight: 600 }}>
+              Sign out
+            </button>
+            <button onClick={onClose} style={{ background: "none", border: "none", cursor: "pointer", color: "#6B6459" }}>
+              <X size={22} />
+            </button>
+          </div>
         </div>
 
         {!showForm && (
@@ -1443,12 +1448,22 @@ function AdminPanel({ products, categories, onSaveProducts, onSaveCategories, on
 }
 
 function AdminGate({ onSuccess, onClose }) {
+  const [email, setEmail] = useState("");
   const [pw, setPw] = useState("");
-  const [error, setError] = useState(false);
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
 
-  const submit = () => {
-    if (pw === ADMIN_PASSWORD) onSuccess();
-    else setError(true);
+  const submit = async () => {
+    setError("");
+    setBusy(true);
+    try {
+      await signInWithEmailAndPassword(auth, email.trim(), pw);
+      onSuccess();
+    } catch (e) {
+      setError("Incorrect email or password — try again.");
+    } finally {
+      setBusy(false);
+    }
   };
 
   return (
@@ -1460,20 +1475,27 @@ function AdminGate({ onSuccess, onClose }) {
           </div>
         </div>
         <h3 style={{ margin: "0 0 4px", fontFamily: "'Fraunces', serif", fontSize: "19px", color: "#2B2826" }}>Admin access</h3>
-        <p style={{ margin: "0 0 16px", fontSize: "13px", color: "#6B6459" }}>Enter the admin password to manage products.</p>
+        <p style={{ margin: "0 0 16px", fontSize: "13px", color: "#6B6459" }}>Sign in to manage products.</p>
+        <input
+          type="email"
+          value={email}
+          onChange={(e) => { setEmail(e.target.value); setError(""); }}
+          style={{ ...inputStyle, marginTop: 0, marginBottom: "10px", textAlign: "center" }}
+          placeholder="Email"
+          autoFocus
+        />
         <input
           type="password"
           value={pw}
-          onChange={(e) => { setPw(e.target.value); setError(false); }}
+          onChange={(e) => { setPw(e.target.value); setError(""); }}
           onKeyDown={(e) => e.key === "Enter" && submit()}
           style={{ ...inputStyle, marginTop: 0, marginBottom: error ? "6px" : "16px", textAlign: "center" }}
           placeholder="Password"
-          autoFocus
         />
-        {error && <p style={{ margin: "0 0 12px", fontSize: "12.5px", color: "#A14B3F" }}>Incorrect password — try again.</p>}
+        {error && <p style={{ margin: "0 0 12px", fontSize: "12.5px", color: "#A14B3F" }}>{error}</p>}
         <div style={{ display: "flex", gap: "10px" }}>
-          <button onClick={submit} style={{ flex: 1, background: "#3D5A6C", color: "#F7F2EA", border: "none", borderRadius: "10px", padding: "11px", fontSize: "14px", fontWeight: 600, cursor: "pointer" }}>
-            Enter
+          <button onClick={submit} disabled={busy} style={{ flex: 1, background: "#3D5A6C", color: "#F7F2EA", border: "none", borderRadius: "10px", padding: "11px", fontSize: "14px", fontWeight: 600, cursor: busy ? "default" : "pointer", opacity: busy ? 0.7 : 1 }}>
+            {busy ? "Signing in..." : "Enter"}
           </button>
           <button onClick={onClose} style={{ flex: 1, background: "#E4DCCB", color: "#2B2826", border: "none", borderRadius: "10px", padding: "11px", fontSize: "14px", fontWeight: 600, cursor: "pointer" }}>
             Cancel
@@ -1490,6 +1512,23 @@ export default function PnLBeddingsCatalog() {
   const [category, setCategory] = useState("All");
   const [showGate, setShowGate] = useState(false);
   const [showAdmin, setShowAdmin] = useState(false);
+  const [signedIn, setSignedIn] = useState(false);
+  const [adminEntryVisible, setAdminEntryVisible] = useState(
+    typeof window !== "undefined" && window.location.hash === "#admin"
+  );
+
+  useEffect(() => {
+    const onHashChange = () => {
+      if (window.location.hash === "#admin") setAdminEntryVisible(true);
+    };
+    window.addEventListener("hashchange", onHashChange);
+    return () => window.removeEventListener("hashchange", onHashChange);
+  }, []);
+
+  useEffect(() => {
+    const unsub = onAuthStateChanged(auth, (user) => setSignedIn(!!user));
+    return unsub;
+  }, []);
 
   const filtered = useMemo(() => {
     if (!products) return [];
@@ -1557,12 +1596,14 @@ export default function PnLBeddingsCatalog() {
               style={{ width: "100%", padding: "11px 12px 11px 36px", borderRadius: "10px", border: "1px solid #E4DCCB", fontSize: "14px", background: "#FFFFFF", boxSizing: "border-box" }}
             />
           </div>
-          <button
-            onClick={() => setShowGate(true)}
-            style={{ display: "flex", alignItems: "center", gap: "6px", background: "transparent", border: "1px solid #E4DCCB", borderRadius: "10px", padding: "10px 14px", fontSize: "13px", fontWeight: 600, color: "#6B6459", cursor: "pointer", whiteSpace: "nowrap" }}
-          >
-            <Lock size={14} /> Admin
-          </button>
+          {adminEntryVisible && (
+            <button
+              onClick={() => (signedIn ? setShowAdmin(true) : setShowGate(true))}
+              style={{ display: "flex", alignItems: "center", gap: "6px", background: "transparent", border: "1px solid #E4DCCB", borderRadius: "10px", padding: "10px 14px", fontSize: "13px", fontWeight: 600, color: "#6B6459", cursor: "pointer", whiteSpace: "nowrap" }}
+            >
+              <Lock size={14} /> Admin
+            </button>
+          )}
         </div>
 
         <div style={{ display: "flex", gap: "8px", overflowX: "auto", paddingBottom: "20px" }}>
@@ -1620,6 +1661,7 @@ export default function PnLBeddingsCatalog() {
           onSaveProducts={saveProducts}
           onSaveCategories={saveCategories}
           onClose={() => setShowAdmin(false)}
+          onSignOut={() => { signOut(auth); setShowAdmin(false); }}
         />
       )}
     </div>
