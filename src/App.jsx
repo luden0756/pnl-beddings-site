@@ -936,7 +936,9 @@ function ProductCard({ product, onOrder }) {
         <h3 style={{ margin: 0, fontFamily: "'Fraunces', serif", fontSize: "17px", fontWeight: 600, color: "#2B2826", lineHeight: 1.3 }}>
           {product.name}
         </h3>
-        <p style={{ margin: 0, fontSize: "13px", color: "#6B6459", lineHeight: 1.5 }}>{product.desc}</p>
+        <p style={{ margin: 0, fontSize: "13px", color: "#6B6459", lineHeight: 1.5, whiteSpace: "pre-line" }}>
+          {typeof product.desc === "string" ? product.desc.replace(/\\n/g, "\n") : product.desc}
+        </p>
 
         {hasMultiple && (
           <div style={{ display: "flex", gap: "6px", flexWrap: "wrap", marginTop: "2px" }}>
