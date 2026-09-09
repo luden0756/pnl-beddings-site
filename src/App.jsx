@@ -1,5 +1,7 @@
-import { useState, useEffect, useMemo } from "react";
+import { useState, useEffect, useMemo, useRef } from "react";
 import { Search, MessageCircle, Plus, Pencil, Trash2, X, Lock, Package, Tag, Upload } from "lucide-react";
+import { collection, doc, onSnapshot, setDoc, writeBatch } from "firebase/firestore";
+import { db } from "./firebase";
 
 const STARTER_CATEGORIES = ["Bedsheets", "Duvets", "Pillows", "Bedcovers", "Towels", "Bathrobes", "Nets", "Closets", "Carpets", "Curtains", "Shoe racks"];
 
@@ -799,48 +801,86 @@ function useCatalog() {
   const [products, setProducts] = useState(null);
   const [categories, setCategories] = useState(null);
   const [loaded, setLoaded] = useState(false);
+  const productsRef = useRef([]);
 
   useEffect(() => {
-    try {
-      const pRaw = localStorage.getItem("pnl:products");
-      if (pRaw) {
-        setProducts(JSON.parse(pRaw));
-      } else {
+    let seeded = false;
+
+    const unsubProducts = onSnapshot(
+      collection(db, "products"),
+      async (snap) => {
+        if (snap.empty && !seeded) {
+          // First-ever load with an empty database: seed it once from the
+          // built-in starter catalog so nobody has to re-enter products.
+          seeded = true;
+          try {
+            const batch = writeBatch(db);
+            STARTER_PRODUCTS.forEach((p) => batch.set(doc(db, "products", p.id), p));
+            await batch.commit();
+          } catch (e) {
+            console.error("Failed to seed products", e);
+          }
+          return; // the batch write will trigger this listener again with real data
+        }
+        const list = snap.docs.map((d) => d.data());
+        productsRef.current = list;
+        setProducts(list);
+        setLoaded(true);
+      },
+      (e) => {
+        console.error("Failed to load products", e);
         setProducts(STARTER_PRODUCTS);
-        localStorage.setItem("pnl:products", JSON.stringify(STARTER_PRODUCTS));
+        setLoaded(true);
       }
-    } catch {
-      setProducts(STARTER_PRODUCTS);
-    }
+    );
 
-    try {
-      const cRaw = localStorage.getItem("pnl:categories");
-      if (cRaw) {
-        setCategories(JSON.parse(cRaw));
-      } else {
+    const unsubCategories = onSnapshot(
+      doc(db, "meta", "categories"),
+      async (snap) => {
+        if (snap.exists()) {
+          setCategories(snap.data().list || STARTER_CATEGORIES);
+        } else {
+          try {
+            await setDoc(doc(db, "meta", "categories"), { list: STARTER_CATEGORIES });
+          } catch (e) {
+            console.error("Failed to seed categories", e);
+          }
+          setCategories(STARTER_CATEGORIES);
+        }
+      },
+      (e) => {
+        console.error("Failed to load categories", e);
         setCategories(STARTER_CATEGORIES);
-        localStorage.setItem("pnl:categories", JSON.stringify(STARTER_CATEGORIES));
       }
-    } catch {
-      setCategories(STARTER_CATEGORIES);
-    }
+    );
 
-    setLoaded(true);
+    return () => {
+      unsubProducts();
+      unsubCategories();
+    };
   }, []);
 
-  const saveProducts = (next) => {
+  const saveProducts = async (next) => {
     setProducts(next);
     try {
-      localStorage.setItem("pnl:products", JSON.stringify(next));
+      const prevIds = new Set(productsRef.current.map((p) => p.id));
+      const nextIds = new Set(next.map((p) => p.id));
+      const batch = writeBatch(db);
+      next.forEach((p) => batch.set(doc(db, "products", p.id), p));
+      prevIds.forEach((id) => {
+        if (!nextIds.has(id)) batch.delete(doc(db, "products", id));
+      });
+      await batch.commit();
+      productsRef.current = next;
     } catch (e) {
       console.error("Failed to save products", e);
     }
   };
 
-  const saveCategories = (next) => {
+  const saveCategories = async (next) => {
     setCategories(next);
     try {
-      localStorage.setItem("pnl:categories", JSON.stringify(next));
+      await setDoc(doc(db, "meta", "categories"), { list: next });
     } catch (e) {
       console.error("Failed to save categories", e);
     }
