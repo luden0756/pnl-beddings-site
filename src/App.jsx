@@ -1530,16 +1530,31 @@ export default function PnLBeddingsCatalog() {
     return unsub;
   }, []);
 
-  const filtered = useMemo(() => {
+  // Each time someone opens the site, products are shown in a fresh random
+  // order (stable while they browse) instead of always the same order —
+  // so nobody has to manually reshuffle products in Admin.
+  const shuffleSeed = useRef(Math.random());
+  const orderedProducts = useMemo(() => {
     if (!products) return [];
-    return products.filter((p) => {
+    const seed = shuffleSeed.current;
+    const hash = (str) => {
+      let h = 0;
+      for (let i = 0; i < str.length; i++) h = (h * 31 + str.charCodeAt(i)) >>> 0;
+      return h / 4294967295;
+    };
+    return [...products].sort((a, b) => hash(a.id + seed) - hash(b.id + seed));
+  }, [products]);
+
+  const filtered = useMemo(() => {
+    if (!orderedProducts.length) return [];
+    return orderedProducts.filter((p) => {
       const matchesCat = category === "All" || p.category === category;
       const matchesSearch =
         p.name.toLowerCase().includes(search.toLowerCase()) ||
         p.desc.toLowerCase().includes(search.toLowerCase());
       return matchesCat && matchesSearch;
     });
-  }, [products, search, category]);
+  }, [orderedProducts, search, category]);
 
   const handleOrder = (product, variant) => {
     const msg = `Hello P&L Beddings! I'd like to order:\n\n*${product.name}* (${variant.label})\nCategory: ${product.category}\nPrice: ${formatUGX(variant.price)}\n\nPlease confirm availability and delivery details.`;
