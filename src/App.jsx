@@ -1,8 +1,10 @@
 import { useState, useEffect, useMemo, useRef } from "react";
-import { Search, MessageCircle, Plus, Pencil, Trash2, X, Lock, Package, Tag, Upload } from "lucide-react";
+import { Search, MessageCircle, Plus, Pencil, Trash2, X, Lock, Package, Tag, Upload, ShoppingCart, Check } from "lucide-react";
 import { collection, doc, onSnapshot, setDoc, writeBatch } from "firebase/firestore";
 import { signInWithEmailAndPassword, onAuthStateChanged, signOut } from "firebase/auth";
 import { db, auth } from "./firebase";
+import { useCart, cartLines, CartButton, CartDrawer } from "./cart.jsx";
+import VideoSlideshow from "./VideoSlideshow.jsx";
 
 // STARTER_CATEGORIES / STARTER_PRODUCTS moved to src/seedData.js and
 // dynamically imported only when needed (see useCatalog below) — keeps
@@ -175,7 +177,8 @@ function variantSummary(variants) {
   };
 }
 
-function ProductCard({ product, onOrder }) {
+function ProductCard({ product, onOrder, onAddToCart }) {
+  const [added, setAdded] = useState(false);
   const [selected, setSelected] = useState(product.variants[0]?.id || null);
   const variant = product.variants.find((v) => v.id === selected) || product.variants[0];
   const hasMultiple = product.variants.length > 1;
@@ -277,31 +280,61 @@ function ProductCard({ product, onOrder }) {
           )}
         </div>
 
-        <button
-          onClick={() => variant && variant.stock !== "out" && onOrder(product, variant)}
-          disabled={!variant || variant.stock === "out"}
-          style={{
-            marginTop: "4px",
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-            gap: "8px",
-            background: !variant || variant.stock === "out" ? "#E4DCCB" : "#3D5A6C",
-            color: !variant || variant.stock === "out" ? "#9C9385" : "#F7F2EA",
-            border: "none",
-            borderRadius: "10px",
-            padding: "10px 14px",
-            fontSize: "13.5px",
-            fontWeight: 600,
-            cursor: !variant || variant.stock === "out" ? "not-allowed" : "pointer",
-            transition: "background 0.15s ease",
-          }}
-          onMouseEnter={(e) => { if (variant && variant.stock !== "out") e.currentTarget.style.background = "#2F4756"; }}
-          onMouseLeave={(e) => { if (variant && variant.stock !== "out") e.currentTarget.style.background = "#3D5A6C"; }}
-        >
-          <MessageCircle size={15} />
-          {!variant || variant.stock === "out" ? "Out of stock" : "Order on WhatsApp"}
-        </button>
+        {(() => {
+          const unavailable = !variant || variant.stock === "out";
+          return (
+            <div style={{ display: "flex", flexDirection: "column", gap: "8px", marginTop: "4px" }}>
+              <button
+                onClick={() => {
+                  if (unavailable) return;
+                  onAddToCart(product, variant);
+                  setAdded(true);
+                  setTimeout(() => setAdded(false), 1200);
+                }}
+                disabled={unavailable}
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  gap: "8px",
+                  background: unavailable ? "#E4DCCB" : added ? "#5A7D63" : "#3D5A6C",
+                  color: unavailable ? "#9C9385" : "#F7F2EA",
+                  border: "none",
+                  borderRadius: "10px",
+                  padding: "10px 14px",
+                  fontSize: "13.5px",
+                  fontWeight: 600,
+                  cursor: unavailable ? "not-allowed" : "pointer",
+                  transition: "background 0.15s ease",
+                }}
+              >
+                {added ? <Check size={15} /> : <ShoppingCart size={15} />}
+                {unavailable ? "Out of stock" : added ? "Added to cart" : "Add to cart"}
+              </button>
+              {!unavailable && (
+                <button
+                  onClick={() => onOrder(product, variant)}
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    gap: "7px",
+                    background: "transparent",
+                    color: "#3D5A6C",
+                    border: "1px solid #3D5A6C",
+                    borderRadius: "10px",
+                    padding: "8px 14px",
+                    fontSize: "13px",
+                    fontWeight: 600,
+                    cursor: "pointer",
+                  }}
+                >
+                  <MessageCircle size={14} /> Order this on WhatsApp
+                </button>
+              )}
+            </div>
+          );
+        })()}
       </div>
     </div>
   );
@@ -770,6 +803,8 @@ export default function PnLBeddingsCatalog() {
   const [showGate, setShowGate] = useState(false);
   const [showAdmin, setShowAdmin] = useState(false);
   const [signedIn, setSignedIn] = useState(false);
+  const cart = useCart();
+  const [cartOpen, setCartOpen] = useState(false);
   const [adminEntryVisible, setAdminEntryVisible] = useState(
     typeof window !== "undefined" && window.location.hash === "#admin"
   );
@@ -812,6 +847,10 @@ export default function PnLBeddingsCatalog() {
       return matchesCat && matchesSearch;
     });
   }, [orderedProducts, search, category]);
+
+  const lines = useMemo(() => cartLines(cart.items, products || []), [cart.items, products]);
+  const cartCount = lines.filter((l) => !l.unavailable).reduce((n, l) => n + l.qty, 0);
+  const handleAddToCart = (product, variant) => cart.add(product.id, variant.id);
 
   const handleOrder = (product, variant) => {
     const msg = `Hello P&L Beddings! I'd like to order:\n\n*${product.name}* (${variant.label})\nCategory: ${product.category}\nPrice: ${formatUGX(variant.price)}\n\nPlease confirm availability and delivery details.`;
@@ -856,6 +895,8 @@ export default function PnLBeddingsCatalog() {
           </p>
         </div>
       </header>
+
+      <VideoSlideshow />
 
       <div style={{ maxWidth: "1080px", margin: "0 auto", padding: "28px 24px 0" }}>
         <div style={{ display: "flex", gap: "12px", flexWrap: "wrap", alignItems: "center", marginBottom: "18px" }}>
@@ -914,7 +955,7 @@ export default function PnLBeddingsCatalog() {
 
         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(230px, 1fr))", gap: "18px" }}>
           {filtered.map((p) => (
-            <ProductCard key={p.id} product={p} onOrder={handleOrder} />
+            <ProductCard key={p.id} product={p} onOrder={handleOrder} onAddToCart={handleAddToCart} />
           ))}
         </div>
       </main>
@@ -923,6 +964,16 @@ export default function PnLBeddingsCatalog() {
         P&amp;L Beddings · Kampala, Uganda · Orders confirmed via WhatsApp
       </footer>
 
+      <CartButton count={cartCount} onClick={() => setCartOpen(true)} />
+      <CartDrawer
+        open={cartOpen}
+        onClose={() => setCartOpen(false)}
+        lines={lines}
+        onQty={cart.setQty}
+        onRemove={cart.remove}
+        onClear={cart.clear}
+        whatsappNumber={WHATSAPP_NUMBER}
+      />
       {showGate && (
         <AdminGate onSuccess={() => { setShowGate(false); setShowAdmin(true); }} onClose={() => setShowGate(false)} />
       )}
