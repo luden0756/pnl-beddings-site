@@ -864,6 +864,10 @@ export default function PnLBeddingsCatalog() {
     <div style={{ fontFamily: "'Inter', sans-serif", background: "#F7F2EA", minHeight: "100%", color: "#2B2826" }}>
       <style>{`
         * { box-sizing: border-box; }
+        .hero-row { display: flex; align-items: center; flex-wrap: wrap; gap: 28px 40px; }
+        .hero-text { flex: 1 1 320px; min-width: 0; }
+        .hero-video { flex: 0 0 auto; margin-left: auto; }
+        @media (max-width: 640px) { .hero-video { margin-left: 0; } }
         input:focus, select:focus, textarea:focus, button:focus-visible {
           outline: 2px solid #3D5A6C;
           outline-offset: 1px;
@@ -883,7 +887,8 @@ export default function PnLBeddingsCatalog() {
             <rect width="100%" height="100%" fill="url(#weave)" />
           </svg>
         </div>
-        <div style={{ maxWidth: "880px", margin: "0 auto", position: "relative" }}>
+        <div className="hero-row" style={{ maxWidth: "880px", margin: "0 auto", position: "relative" }}>
+          <div className="hero-text">
           <div style={{ display: "inline-block", fontSize: "11px", letterSpacing: "0.12em", textTransform: "uppercase", color: "#C97B63", fontWeight: 700, marginBottom: "12px" }}>
             Kampala, Uganda
           </div>
@@ -893,10 +898,12 @@ export default function PnLBeddingsCatalog() {
           <p style={{ margin: 0, fontSize: "16px", color: "#D9D2C4", maxWidth: "520px", lineHeight: 1.6 }}>
             Bedsheets, duvets, towels and more — browse the catalog, then order straight to WhatsApp. No accounts, no waiting.
           </p>
+          </div>
+          <div className="hero-video">
+            <VideoSlideshow />
+          </div>
         </div>
       </header>
-
-      <VideoSlideshow />
 
       <div style={{ maxWidth: "1080px", margin: "0 auto", padding: "28px 24px 0" }}>
         <div style={{ display: "flex", gap: "12px", flexWrap: "wrap", alignItems: "center", marginBottom: "18px" }}>
